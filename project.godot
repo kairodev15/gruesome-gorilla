@@ -1,0 +1,46 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="Gruesome Gorilla"
+config/description="Gruesome Gorilla â€” Meta Quest OpenXR 20-player Be The Monster horror game featuring Gorilla Tag monkey survivors vs. a player-controlled ominous deer monster."
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.3", "Mobile")
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+
+[physics]
+
+common/physics_ticks_per_second=72
+3d/physics_engine="DEFAULT"
+
+[rendering]
+
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
+textures/vram_compression/import_etc2_astc=true
+anti_aliasing/quality/msaa_3d=2
+environment/defaults/default_clear_color=Color(0.05, 0.07, 0.16, 1)
+
+[xr]
+
+openxr/enabled=true
+openxr/form_factor=0
+openxr/view_configuration=1
+openxr/reference_space=1
+openxr/environment_blend_mode=0
+openxr/submit_depth_buffer=false
+openxr/startup_alert=false
+shaders/enabled=true

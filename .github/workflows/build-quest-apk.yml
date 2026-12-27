@@ -1,0 +1,130 @@
+name: Build Gruesome Gorilla Quest APK
+
+on:
+  push:
+    branches: ["main", "master"]
+  workflow_dispatch:
+
+jobs:
+  build-quest-apk:
+    name: Build Meta Quest Alpha APK (Godot 4.3 OpenXR)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    env:
+      GODOT_TAG: "4.3-stable"
+      GODOT_VERSION: "4.3.stable"
+      OPENXR_VENDORS_TAG: "3.1.2"
+      APK_OUTPUT: "builds/GruesomeGorilla.apk"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install required Android SDK packages
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "build-tools;34.0.0" "platforms;android-34" "platforms;android-32"
+
+      - name: Download Godot 4.3 and Android export templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE_URL="https://github.com/godotengine/godot-builds/releases/download/${GODOT_TAG}"
+          curl -fL -o godot.zip "${BASE_URL}/Godot_v${GODOT_TAG}_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_TAG}_linux.x86_64" /usr/local/bin/godot
+          chmod +x /usr/local/bin/godot
+
+          TPL_DIR="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}"
+          mkdir -p "$TPL_DIR"
+          curl -fL -o templates.tpz "${BASE_URL}/Godot_v${GODOT_TAG}_export_templates.tpz"
+          unzip -q templates.tpz -d temp_templates
+          mv temp_templates/templates/* "$TPL_DIR/"
+          rm -rf godot.zip templates.tpz temp_templates
+
+      - name: Install Godot OpenXR Vendors plugin (Meta Quest loader)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p addons temp_openxr
+          VENDORS_URL="https://github.com/GodotVR/godot_openxr_vendors/releases/download/${OPENXR_VENDORS_TAG}/godotopenxrvendorsaddon.zip"
+          echo "Downloading OpenXR Vendors plugin from ${VENDORS_URL}"
+          if ! curl -fL -o openxr_vendors.zip "${VENDORS_URL}"; then
+            echo "Pinned tag ${OPENXR_VENDORS_TAG} unavailable, resolving latest 3.x release via GitHub API..."
+            API_URL="$(curl -fsSL https://api.github.com/repos/GodotVR/godot_openxr_vendors/releases \
+              | python3 -c 'import json,sys; rels=json.load(sys.stdin); zips=[a["browser_download_url"] for r in rels if r.get("tag_name","").lstrip("v").startswith("3.") for a in r.get("assets",[]) if a["name"].endswith(".zip")]; preferred=[u for u in zips if "addon" in u.lower()]; print((preferred or zips or [""])[0])')"
+            test -n "$API_URL"
+            curl -fL -o openxr_vendors.zip "$API_URL"
+          fi
+          unzip -q openxr_vendors.zip -d temp_openxr
+          FOUND_ADDON="$(find temp_openxr -type d -name "godotopenxrvendors" | head -n 1)"
+          test -n "$FOUND_ADDON"
+          cp -r "$FOUND_ADDON" addons/godotopenxrvendors
+          rm -rf openxr_vendors.zip temp_openxr
+          ls -la addons/godotopenxrvendors
+
+      - name: Configure Godot 4.3 Android editor settings and debug keystore
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android" "$HOME/.config/godot"
+          keytool -genkeypair \
+            -alias androiddebugkey \
+            -keypass android \
+            -keystore "$HOME/.android/debug.keystore" \
+            -storepass android \
+            -dname "CN=Android Debug,O=Android,C=US" \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 9999 \
+            -deststoretype pkcs12
+
+          cat <<EOF > "$HOME/.config/godot/editor_settings-4.3.tres"
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          export/android/android_sdk_path = "${ANDROID_HOME}"
+          export/android/debug_keystore = "${HOME}/.android/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+
+      - name: Install Android Gradle build template
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p android/build
+          TPL_DIR="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}"
+          unzip -q -o "${TPL_DIR}/android_source.zip" -d android/build
+          chmod +x android/build/gradlew || true
+          echo -n "${GODOT_VERSION}" > android/.build_version
+
+      - name: Import project and export signed debug Quest APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p builds
+          # Run initial headless import so class_name cache & OpenXR Vendors GDExtension register cleanly
+          godot --headless --path . --import --quit || godot --headless --path . --editor --quit
+          # Export the Meta Quest OpenXR APK
+          godot --headless --verbose --path . --export-debug "Meta Quest" "${APK_OUTPUT}"
+          ls -lh "${APK_OUTPUT}"
+
+      - name: Upload GruesomeGorilla.apk for itch.io / SideQuest
+        uses: actions/upload-artifact@v4
+        with:
+          name: GruesomeGorilla-Quest-Alpha-APK
+          path: builds/GruesomeGorilla.apk
+          retention-days: 30

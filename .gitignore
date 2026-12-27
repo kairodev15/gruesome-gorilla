@@ -1,0 +1,9 @@
+# Godot 4 cache & local builds
+.godot/
+android/
+builds/
+addons/godotopenxrvendors/
+*.translation
+*.uid
+export.cfg
+*.keystore
